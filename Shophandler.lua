@@ -1,3 +1,9 @@
+-- Discord name: _tom._._
+-- Roblox username: Coder_Tom
+
+-- Being used for HiddenDevs scripter application.
+
+-- Services used throughout the time trial system
 local players = game:GetService("Players")
 local runService = game:GetService("RunService")
 local replicatedStorage = game:GetService("ReplicatedStorage")
@@ -5,13 +11,16 @@ local dataStoreService = game:GetService("DataStoreService")
 local collectionService = game:GetService("CollectionService")
 local tweenService = game:GetService("TweenService")
 
+-- Get the course objects once so the rest of the script can reuse them
 local course = workspace:WaitForChild("TimeTrial")
 local startPart = course:WaitForChild("Start")
 local finishPart = course:WaitForChild("Finish")
 local checkpointFolder = course:WaitForChild("Checkpoints")
 
+-- Reuse the RemoteEvent if it already exists, otherwise create it below
 local remote = replicatedStorage:FindFirstChild("TimeTrialRemote")
 
+-- A RemoteEvent lets the client request actions while the server stays in control
 if not remote then
 	remote = Instance.new("RemoteEvent")
 	remote.Name = "TimeTrialRemote"
@@ -20,6 +29,7 @@ end
 
 local bestTimesStore = dataStoreService:GetDataStore("TimeTrialBestTimesV1")
 
+-- These values keep the trial forgiving for normal movement but reject obvious abuse
 local minimumTime = 2
 local checkpointRadius = 14
 local finishRadius = 16
@@ -27,6 +37,7 @@ local maximumSpeed = 150
 local sampleInterval = 0.2
 local saveCooldown = 30
 
+-- Tables hold the current course state and each player's active run
 local checkpointParts = {}
 local checkpointMap = {}
 local activeRuns = {}
@@ -36,6 +47,7 @@ local lastSaveTimes = {}
 
 local timerMethods = {}
 
+-- Metatable setup gives each timer access to the methods above
 local timerMeta = {
 	__index = timerMethods
 }
@@ -107,6 +119,7 @@ function timerMethods:stop()
 	return os.clock() - self.startTime
 end
 
+-- Character helpers avoid repeating the same safety checks everywhere
 local function getCharacter(player)
 	local character = player.Character
 
@@ -147,15 +160,18 @@ local function getRoot(player)
 	return nil
 end
 
+-- Y is ignored because checkpoints are treated as horizontal areas
 local function getHorizontalDistance(firstPosition, secondPosition)
 	local offset = firstPosition - secondPosition
 	return Vector3.new(offset.X, 0, offset.Z).Magnitude
 end
 
+-- Radius checks make the trigger less dependent on exact Touched behaviour
 local function isInsidePart(root, part, radius)
 	return getHorizontalDistance(root.Position, part.Position) <= radius
 end
 
+-- Checkpoint numbers can come from attributes or the part name
 local function getCheckpointNumber(part)
 	local attribute = part:GetAttribute("CheckpointNumber")
 
@@ -166,7 +182,8 @@ local function getCheckpointNumber(part)
 	return tonumber(part.Name)
 end
 
-local function loadCheckpoints()
+local function -- Build the checkpoint list before players can begin using the course
+loadCheckpoints()
 	table.clear(checkpointParts)
 	table.clear(checkpointMap)
 
@@ -199,6 +216,7 @@ local function loadCheckpoints()
 	end
 end
 
+-- Keeping this as a function means the course can change while the server is running
 local function getTotalCheckpoints()
 	return #checkpointParts
 end
@@ -207,6 +225,7 @@ local function getExpectedCheckpoint(timer)
 	return checkpointParts[timer.checkpointIndex + 1]
 end
 
+-- BestTime is exposed through leaderstats so it is easy to display in Roblox
 local function createLeaderstats(player)
 	local leaderstats = Instance.new("Folder")
 	leaderstats.Name = "leaderstats"
@@ -284,10 +303,12 @@ local function savePlayerTime(player, value)
 	end)
 end
 
+-- All client updates go through one small wrapper for consistency
 local function fireClient(player, eventName, data)
 	remote:FireClient(player, eventName, data)
 end
 
+-- Resetting velocity prevents the player from carrying momentum into a new attempt
 local function resetCharacter(player)
 	local character = getCharacter(player)
 
@@ -307,6 +328,7 @@ local function resetCharacter(player)
 	root.AssemblyAngularVelocity = Vector3.zero
 end
 
+-- Removing the timer from activeRuns immediately makes the run inactive
 local function stopRun(player, reason)
 	local timer = activeRuns[player]
 
@@ -321,6 +343,7 @@ local function stopRun(player, reason)
 	end
 end
 
+-- The server creates the timer, so the client cannot choose its own start time
 local function startRun(player)
 	local root = getRoot(player)
 	local humanoid = getHumanoid(player)
@@ -349,6 +372,7 @@ local function startRun(player)
 	})
 end
 
+-- Only the next checkpoint is accepted, preventing players from skipping sections
 local function completeCheckpoint(player, timer, checkpoint)
 	local expectedCheckpoint = getExpectedCheckpoint(timer)
 
@@ -395,6 +419,7 @@ local function completeCheckpoint(player, timer, checkpoint)
 	return true
 end
 
+-- Finishing is validated server-side before a time is accepted as a record
 local function finishRun(player, timer)
 	local elapsed = timer:getElapsed()
 
@@ -432,6 +457,7 @@ local function finishRun(player, timer)
 	})
 end
 
+-- Touched gives us the character that entered the start area
 local function handleStartTouched(hit)
 	local character = hit.Parent
 
@@ -448,6 +474,7 @@ local function handleStartTouched(hit)
 	startRun(player)
 end
 
+-- The finish trigger first finds the player and then validates their active run
 local function handleFinishTouched(hit)
 	local character = hit.Parent
 
@@ -480,6 +507,7 @@ local function handleFinishTouched(hit)
 	finishRun(player, timer)
 end
 
+-- Each checkpoint uses the same handler so the validation stays in one place
 local function handleCheckpointTouched(checkpoint, hit)
 	local character = hit.Parent
 
@@ -528,6 +556,7 @@ local function setupCheckpointConnections()
 	end
 end
 
+-- This is the main server-side movement validation for an active attempt
 local function validateRun(player, timer)
 	if not timer.running then
 		return false
@@ -550,6 +579,7 @@ local function validateRun(player, timer)
 	return true
 end
 
+-- Every active player is checked independently so one bad run does not affect others
 local function updateRuns()
 	for player, timer in pairs(activeRuns) do
 		if not player.Parent then
@@ -580,6 +610,7 @@ local function updateRuns()
 	end
 end
 
+-- Never trust the action or data sent by a client; only known actions are handled
 local function handleRemote(player, action, data)
 	if typeof(action) ~= "string" then
 		return
@@ -620,6 +651,7 @@ local function handleRemote(player, action, data)
 	end
 end
 
+-- Player setup creates stats, watches respawns and starts loading saved data
 local function setupPlayer(player)
 	createLeaderstats(player)
 
@@ -651,6 +683,7 @@ local function setupPlayer(player)
 	end)
 end
 
+-- Disconnect player-specific events and remove temporary state when they leave
 local function cleanupPlayer(player)
 	stopRun(player)
 
@@ -675,6 +708,7 @@ finishPart.Touched:Connect(handleFinishTouched)
 
 remote.OnServerEvent:Connect(handleRemote)
 
+-- Handle both new players and players who were already present when the script started
 players.PlayerAdded:Connect(setupPlayer)
 players.PlayerRemoving:Connect(cleanupPlayer)
 
@@ -682,12 +716,16 @@ for _, player in ipairs(players:GetPlayers()) do
 	task.spawn(setupPlayer, player)
 end
 
+-- Regular validation loop keeps the timer responsive without checking every frame
+
 task.spawn(function()
 	while true do
 		task.wait(sampleInterval)
 		updateRuns()
 	end
 end)
+
+-- Retry delayed saves after the per-player save cooldown has passed
 
 task.spawn(function()
 	while true do
@@ -704,6 +742,7 @@ task.spawn(function()
 	end
 end)
 
+-- Rebuild the ordered list if checkpoints are added during runtime
 checkpointFolder.ChildAdded:Connect(function(child)
 	if child:IsA("BasePart") then
 		loadCheckpoints()
@@ -724,6 +763,7 @@ collectionService:GetInstanceAddedSignal("TimeTrialCheckpoint"):Connect(function
 	end
 end)
 
+-- Heartbeat provides an additional immediate speed check between normal samples
 runService.Heartbeat:Connect(function(deltaTime)
 	for player, timer in pairs(activeRuns) do
 		if timer.running then
@@ -741,6 +781,7 @@ runService.Heartbeat:Connect(function(deltaTime)
 	end
 end)
 
+-- Give pending server work a short window when the server is shutting down
 game:BindToClose(function()
 	for player, timer in pairs(activeRuns) do
 		if timer.running then
