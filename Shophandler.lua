@@ -1,5 +1,4 @@
--- Discord name: _tom._._
--- Roblox username: Coder_Tom
+-- Discord name: _tom._._ Roblox username: Coder_Tom
 
 -- Being used for HiddenDevs scripter application.
 
